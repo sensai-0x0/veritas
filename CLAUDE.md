@@ -9,9 +9,19 @@ research meta-harness: a tiered agent harness (BASIC → INT → ADV) that can b
 scoped "individual" per project sub-folder. The model supplies judgment; the harness supplies
 structure, safety, and reproducibility — never the reverse.
 
-This repo contains two registered harnesses:
-- **`harness/veritas-research/`** — pure 8-plane template harness (runnable reference implementation, no domain logic). This is where the generic infrastructure lives.
-- **`harness/veritas-example/`** — research domain harness (the concrete example: ingest, RSI, loadouts, bench suites). Start here to run actual missions.
+The one canonical 8-plane spine lives in **`core/spine/`** (safety, tools, mission, evidence,
+parse, llm, config, orchestration); every migrated harness consumes it via the `@spine/*` alias
+rather than re-forking it (invariant #8, enforced by `meta/spine-drift.test.ts`). This repo
+registers three harnesses:
+- **`harness/veritas-research/`** — pure 8-plane reference harness (runnable, no domain logic).
+- **`harness/veritas-example/`** — research domain harness (ingest, RSI, loadouts, bench, HTTP
+  API + job queue). Start here to run actual missions.
+- **`harness/solo-hackathon/`** — generated via `create-harness --from-spec` (the pipeline's own
+  output; not yet migrated onto `core/spine/` — tracked follow-up).
+
+Once created, a harness is executed and read, **never hand-edited** — fixes belong in the meta
+layer (`core/spine/`, `meta/templates/`, capability packs, `base-scripts/`). See
+[`harness/CLAUDE.md`](harness/CLAUDE.md).
 
 Read `agents/config/agents-config.md` at the start of any session touching this repo — it is the operating mandate, not background reading. Session state and remaining work: `agents/state/state-2026-07-09T1716.md`, build log: `agents/state/build-log.md`.
 
@@ -87,7 +97,12 @@ Set `ANTHROPIC_API_KEY` for the default provider. See `PROVIDER.md` and `src/con
 
 A single `Agent` class running a ReAct loop (system prompt → propose action → execute tool
 through a safety gate → observe → repeat → stop/answer), wrapped in a control plane (a `Mission`
-object: objective, scope, append-only transcript, findings). New capability domains are added as
+object: objective, scope, append-only transcript, findings). A mission may be created from a
+detailed, zod-validated **`MissionSpec`** (`core/spine/mission/spec.ts` — objective, scope,
+loadout, ordered phases, required success criteria, explicit constraints, and a fail-closed
+resource budget); the creation phase produces one and the execution loop reads its budget/phases
+rather than re-deriving them. Observability is documented in [`OBSERVABILITY.md`](OBSERVABILITY.md)
+(telemetry → experience store → RSI weakness-mining). New capability domains are added as
 **Loadouts** (specialist persona + tool subset + target adapter + benchmark) that compose against
 the same loop — never as a fork of the loop itself. That composition property is what makes it a
 *meta*-harness: reuse the loop/gates/ledger/refuter/verifier/orchestrator/control-plane unchanged,
