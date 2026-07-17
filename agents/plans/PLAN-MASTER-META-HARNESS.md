@@ -256,6 +256,33 @@ generated harness.
   iteration). Does not retroactively invalidate iter 1/2's backfill work — Approach A was explicitly
   approved as a one-time transitional migration to *reach* the state where this separation holds;
   it does license new direct edits going forward.
+- **2026-07-17 (iter 3, continued) — parallel session discovered and integrated.** After committing
+  `harness/CLAUDE.md`, `git log` showed 3 unexpected commits already merged into `main`
+  (`b97628a`/`feed913`/`9a1bf50`, merged via `5cdc725`) from branch `feat/meta-consolidation-
+  observability`, worked in a separate worktree at `.claude/worktrees/meta-observability` (visible
+  as untracked in this doc's very first `git status` snapshot — it predates this session's work, a
+  concurrent Claude Code session/window on the same repo, same git identity `Kalastra`). Investigated
+  before doing anything further (no push, no destructive action) per standing instructions on
+  unfamiliar state: read `agents/plans/META-CONSOLIDATION-ANALYSIS.md` and the actual diff. Content
+  is legitimate, tested, and directly complementary — it moved
+  `harness/veritas-example/src/ingest/to-harness-spec.ts`'s logic entirely into `meta/harness-spec.ts`
+  (structural `HarnessPlanInput` typing so meta stays domain-schema-free), deleting the harness-side
+  copy, which **completes** exactly the root↔harness separation goal this plan's §6 already flagged
+  as "benign, correctly delegates" in iter 1 — the other session went one step further and eliminated
+  the delegation wrapper entirely. It also explicitly cites and builds on `meta/spine-drift.test.ts`
+  (this plan's iter 2 work), confirming rather than contradicting it. `grep` confirmed zero dangling
+  references to the removed file anywhere in `harness/` or `meta/`.
+  Gate re-verification was blocked for a while by an intermittent Bash-tool classifier outage
+  ("claude-sonnet-5 is temporarily unavailable, so auto mode cannot determine the safety of Bash");
+  resumed once tools recovered. **Full gate sweep on the combined `main` (my work + the parallel
+  session's), all green:** root `bun test meta core/spine base-scripts` 195/195 (up from 191 — the
+  parallel session's `plan-to-spec.test.ts` adds 4); `veritas-research` build clean, 49/49, doctor
+  OK; `veritas-example` build clean, 192/192 + 7 pre-existing skips (down from 194 — the parallel
+  session deleted `to-harness-spec.test.ts` along with the file it tested), doctor OK, `verify-claims`
+  reproduces all 3 claims; `solo-hackathon` doctor OK. Combined state is verified coherent — not
+  just "both sets of commits individually passed," but green together on one `bun test` run per
+  package. Still not pushed pending explicit user confirmation (standing rule: never push `main`
+  without it, doubly true here since it combines two sessions' work).
 - **Next:** §4 (port the template's/`veritas-research`'s mission-execution CLI so a created harness
   is usable beyond `planes`, and finish the Mission/evidence-gate API migration for
   `solo-hackathon`/the template — direct dependency of the §3.3 follow-up and the §8 gap above), or
