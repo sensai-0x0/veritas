@@ -1,0 +1,26 @@
+# Modal serverless deployment — ignore generated / local-config artifacts.
+# Committed: main.py, pyproject.toml, uv.lock, README.md, .python-version
+
+# Python virtualenv (uv-managed) — regenerate with `uv sync`
+.venv/
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Modal local configuration & auth (workspace token lives in ~/.modal.toml, never in-repo)
+.modal.toml
+modal.toml
+.modal/
+
+# Vendored Modal skill reference cache — regenerable, not source
+.agents/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
