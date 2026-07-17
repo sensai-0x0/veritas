@@ -23,8 +23,11 @@ import type {
   TranscriptEntry,
   TranscriptKind,
 } from "./types.ts";
+import type { MissionSpec, MissionBudget } from "./spec.ts";
+import { DEFAULT_MISSION_BUDGET, summarizeSpec } from "./spec.ts";
 
 export * from "./types.ts";
+export * from "./spec.ts";
 
 /** Decision returned by a finding validator (INT 2.3 provenance gate). */
 export type FindingDecision = { accepted: true } | { accepted: false; reason: string };
@@ -38,8 +41,11 @@ const acceptAll: FindingValidator = () => ({ accepted: true });
 
 export interface MissionOptions {
   id?: string;
-  objective: string;
+  /** Objective. Optional when `spec` is supplied — it flows from `spec.objective`. */
+  objective?: string;
   scope: MissionScope;
+  /** The detailed, validated spec this mission runs under (creation phase). */
+  spec?: MissionSpec;
   /** Injectable clock for deterministic tests. */
   now?: () => string;
   /** Injectable id generator for findings/mission. */
@@ -70,6 +76,8 @@ export class Mission {
   readonly id: string;
   readonly objective: string;
   readonly scope: MissionScope;
+  /** The detailed spec this mission runs under, if created from one. Frozen. */
+  readonly spec?: MissionSpec;
   private _status: MissionStatus = "created";
   private readonly _transcript: TranscriptEntry[] = [];
   private readonly _findings: Finding[] = [];
@@ -82,11 +90,40 @@ export class Mission {
     this.now = opts.now ?? (() => new Date().toISOString());
     this.idGen = opts.idGen ?? (() => crypto.randomUUID());
     this.id = opts.id ?? this.idGen();
-    this.objective = opts.objective;
+    const objective = opts.objective ?? opts.spec?.objective;
+    if (!objective) {
+      throw new Error("Mission requires an objective (directly or via spec.objective)");
+    }
+    this.objective = objective;
     this.scope = deepFreeze({ ...opts.scope });
+    this.spec = opts.spec ? deepFreeze({ ...opts.spec }) : undefined;
     this.validate = opts.findingValidator ?? acceptAll;
     // Seed the transcript with the objective as the first immutable entry.
-    this.record("objective", opts.objective);
+    this.record("objective", objective);
+    // When a spec is present, record its shape so execution has budgets, phases,
+    // and success criteria in-context without re-deriving them.
+    if (this.spec) {
+      this.record("note", `spec: ${summarizeSpec(this.spec)}`, {
+        budget: this.spec.budget,
+        successCriteria: this.spec.successCriteria,
+        ...(this.spec.constraints.length ? { constraints: this.spec.constraints } : {}),
+      });
+    }
+  }
+
+  /** Resource budget for this mission (from the spec, or the fail-closed default). */
+  get budget(): MissionBudget {
+    return this.spec?.budget ?? DEFAULT_MISSION_BUDGET;
+  }
+
+  /** Steps remaining under the budget given the count already executed (never negative). */
+  stepsRemaining(stepsUsed: number): number {
+    return Math.max(0, this.budget.maxSteps - stepsUsed);
+  }
+
+  /** True when the step budget is exhausted — the execution loop should stop. */
+  isOverStepBudget(stepsUsed: number): boolean {
+    return stepsUsed >= this.budget.maxSteps;
   }
 
   get status(): MissionStatus {
@@ -178,6 +215,7 @@ export class Mission {
       status: this._status,
       transcript: [...this._transcript],
       findings: [...this._findings],
+      ...(this.spec ? { spec: this.spec } : {}),
     });
   }
 }

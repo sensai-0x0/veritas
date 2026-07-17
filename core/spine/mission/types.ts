@@ -1,5 +1,6 @@
 /** Mission data types. */
 import type { MissionScope } from "../safety/scope.ts";
+import type { MissionSpec } from "./spec.ts";
 
 export type MissionStatus = "created" | "running" | "done" | "error";
 
@@ -50,4 +51,6 @@ export interface MissionSnapshot {
   readonly status: MissionStatus;
   readonly transcript: readonly TranscriptEntry[];
   readonly findings: readonly Finding[];
+  /** The detailed spec this mission ran under, when created from one (see spec.ts). */
+  readonly spec?: MissionSpec;
 }
