@@ -263,7 +263,7 @@ generated harness.
   as untracked in this doc's very first `git status` snapshot — it predates this session's work, a
   concurrent Claude Code session/window on the same repo, same git identity `Kalastra`). Investigated
   before doing anything further (no push, no destructive action) per standing instructions on
-  unfamiliar state: read `agents/plans/META-CONSOLIDATION-ANALYSIS.md` and the actual diff. Content
+  unfamiliar state: read `agents/plans/archive/META-CONSOLIDATION-ANALYSIS.md` and the actual diff. Content
   is legitimate, tested, and directly complementary — it moved
   `harness/veritas-example/src/ingest/to-harness-spec.ts`'s logic entirely into `meta/harness-spec.ts`
   (structural `HarnessPlanInput` typing so meta stays domain-schema-free), deleting the harness-side

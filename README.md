@@ -24,8 +24,10 @@ The meta-harness owns the **registry**, the **create-harness pipeline**, and the
 
 | Layer | What it does |
 |-------|-------------|
-| **8-plane architecture** | Provider → Safety → Verification → Memory → Capability → Execution → Orchestration → Control — narrow interfaces, composable planes |
+| **8-plane architecture** | Provider → Safety → Verification → Memory → Capability → Execution → Orchestration → Control — narrow interfaces, composable planes. One canonical implementation in `core/spine/`, shared by every harness via the `@spine/*` alias (never re-forked). |
 | **ReAct loop** | Propose action → safety gate → execute tool → observe → repeat → stop |
+| **Mission spec** | A detailed, zod-validated mission specification (objective, scope, loadout, ordered phases, required success criteria, explicit constraints, a fail-closed resource budget) that both the creation and execution phases consume. |
+| **HTTP API + job queue** | An API that boots with the container — ingest / missions / jobs endpoints, live SSE telemetry, and a Postgres-backed autonomous job runner (`held` state for human release). |
 | **Safety spine** | Scope gate + approval tiers + human-release gate. Fail-safe deny by default. Nothing fires unattended. |
 | **Evidence ledger** | Every finding must trace to a real tool observation. No grounded evidence = no claim. |
 | **Adversarial refuter** | A second model instance tries to disprove each finding before it is confirmed. |
@@ -53,7 +55,7 @@ bun run harness-doctor        # health check
 cd harness/veritas-research
 bun install
 bun run doctor                # provider + PATH check
-bun test                      # 256 tests, all green
+bun test                      # full suite, all green
 bun run bench                 # rsi + scope-gate benchmarks
 ```
 
@@ -154,11 +156,17 @@ veritas/
       bench/                committed-oracle benchmark suites
       scripts/              verify-claims, bench, doctor, verify-harness-candidate
     veritas-example/        harness #2 — research domain (runnable)
-      src/                  loadouts, ingest, RSI, memory, telemetry
+      src/                  loadouts, ingest, RSI, memory, telemetry, HTTP server, jobs
       skills/               harness-specific skills (ingest, analysis)
       resources/            lessons.json, experience store, source summaries
-  core/                     shared domain abstractions (schema, dogma, eval, types)
-  app/                      Next.js 15 web frontend (STEP 1 in browser)
+    solo-hackathon/         harness #3 — generated via create-harness --from-spec
+  core/
+    spine/                  the ONE canonical 8-plane spine (safety, tools, mission +
+                            MissionSpec, evidence, parse, llm, config, orchestration) — @spine/*
+    sandbox/                sandbox providers (local / docker / modal)
+  base-scripts/             cross-harness operational scripts (doctor, veritas-config)
+  app/                      Vite + React dashboard — a standalone HTTP client of the harness API
+  OBSERVABILITY.md          telemetry configuration + the observability→RSI linkage
   research/
     raw/                    source papers (markdown summaries committed, PDFs gitignored)
     processed/              structured digests, one per paper (canonical --target corpus)

@@ -12,9 +12,13 @@ Moved here as part of plan-completion hygiene. Markdown checkboxes in these file
 | 05-verification-and-benchmarks | Standing rules — archive snapshot |
 | 07-phase-ingest | COMPLETE (roadmap extras tracked elsewhere) |
 | 08-eight-plane-and-rsi | Built; autonomous apply remains unauthorized |
-
-Still live under `agents/plans/`: `06-risk-register.md`, `PHASE2.md`, `harness-update-1107.md`, `deployment/`.
-
 | PLAN-FEATURE-1..4 (v0.3 API/jobs/UI/Postgres) | Landed via feat/land-v0.3-api-jobs merge |
 | harness-update-1107 | P1–P6 closed (human-gated); archived after feat/rsi-p1-p6-close |
 | PHASE2.md | W1–W5 landed; W6 SandboxProvider local/docker/modal skeleton |
+| META-CONSOLIDATION-ANALYSIS | COMPLETE — Phase-1 analysis; the intent→spec consolidation it recommended is merged to `main` (feat/meta-consolidation-observability) |
+
+Still live under `agents/plans/` (active or pending, not archived):
+- `PLAN-MASTER-META-HARNESS.md` — the active master plan (root↔harness separation, live journal)
+- `PLAN-PHASE-3.0-MODAL-SANDBOXES.md` — Modal sandbox work; remote path not yet implemented
+- `06-risk-register.md` — standing safety-invariant reference (kept live; invariants also in `CLAUDE.md`)
+- `deployment/` — production observability gaps + Modal remote categories (pending)
