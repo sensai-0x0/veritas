@@ -12,6 +12,7 @@
     "doctor": "bun ../../base-scripts/doctor.mjs",
     "verify-claims": "bun scripts/verify-claims.mjs",
     "verify-finding": "bun scripts/verify-finding.mjs",
+    "verify-observability": "bun scripts/verify-observability.mjs",
     "bench": "bun scripts/bench.mjs",
     "verify-harness-candidate": "bun scripts/verify-harness-candidate.mjs",
     "lessons": "bun scripts/lessons.mjs",

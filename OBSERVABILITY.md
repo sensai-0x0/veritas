@@ -80,10 +80,32 @@ All knobs are environment variables, resolved at server/mission boot
 
 Behavior notes:
 - With **no** `DATABASE_URL` and **no** `LOG_FILE`, telemetry still lands at the per-run NDJSON
-  default — telemetry is never silently dropped.
+  default — telemetry is never silently dropped. **This is verified true for both entry points**:
+  `bun run dev start ...` (CLI) and the API server both pass their resolved `runsDir` into
+  `telemetryFromEnv`, closing a gap where the CLI previously called it with no arguments at all.
 - An API/worker with a db but no `LOG_FILE` still gets **persisted** telemetry via the PgSink.
+  **CLI missions get the same treatment as of this fix**: `veritas start` opens its own Postgres
+  session (migrate → connect → `startSession`) when `DATABASE_URL` is set, exactly like the API
+  server — it deliberately does *not* call `applyRetention()`, since that purges every row outside
+  the current session and would wipe the *previous* CLI invocation's data on every new one (each
+  CLI run is its own short-lived process/session, unlike the server's one long-lived session).
+- Shutting down a short-lived process that has a PgSink attached must call `telem.flush()` before
+  `closeDb()` — PgSink writes are fire-and-forget from the mission loop's perspective (a DB hiccup
+  must never break a mission), so without an explicit flush the *last* event (typically
+  `mission.end`) races the pool teardown and is silently dropped. Both `cli.ts` and the server's
+  graceful-shutdown handler do this.
+- `step.execute`/`step.observe` (a tool call and its outcome) are now emitted by `ControlPlane` for
+  every agent step, not just mission/finding-level events — this was the largest gap in the
+  "Coverage plan" item below (an emit-site audit found only 5 of the 9 documented event kinds were
+  actually wired). `tool.scope_deny`, `tool.gate_deny`, and `provider.error` are still not emitted;
+  see the coverage plan.
 - Live per-mission telemetry is exposed over SSE at `GET /v1/missions/:id/events` (requires the
   bus; see the HTTP API). Jobs are poll-only — there is no job-level event stream.
+- **Verify the whole chain** (mission → NDJSON → Postgres when configured → RSI experience store)
+  with `bun run verify-observability` — it runs a real mission through the actual CLI entry point
+  with a scripted LLM and checks every downstream artifact, failing loud (non-zero exit) on any
+  gap rather than just reporting status. Safe to run repeatedly: writes to temp dirs, never the
+  real `resources/experience/`.
 
 Verify configuration and redaction with `bun run doctor` before a mission runs; secrets are
 passed through `redact()` before any log line is written (never hardcode keys — see
@@ -137,12 +159,26 @@ The approach is confirmed by the 2025–2026 RSI/meta-harness corpus
 To guarantee observability is present and RSI-ready across every harness (not just
 `veritas-example`), tracked in priority order:
 
-1. **Emit-site coverage audit.** Assert every side-effecting path emits a `HarnessEvent` — no
-   silent tool call, scope denial, or provider error. A test walks the tool registry and fails
-   if a risk-tiered tool has no corresponding emit.
-2. **Experience-store guarantee.** Every mission close writes a complete
-   `resources/experience/<id>/` record (config snapshot + transcript + findings + scores). Fail
-   the run if the record is incomplete — the outer loop depends on it.
+1. **Emit-site coverage audit — partially done.** An audit (2026-07-17) found `ControlPlane` only
+   emitted 5 of the 9 documented event kinds (`mission.start`/`end`, `finding.proposed`/
+   `refuted`/`confirmed`) — every tool call and observation was invisible to telemetry, silent by
+   omission rather than by a deliberate gate. Fixed: `step.execute`/`step.observe` now emit
+   alongside every `agent.on("toolCall"/"observation")` handler, covered by a regression test
+   (`control/plane.test.ts`, "emits step.execute and step.observe for each tool call"). **Still
+   open:** `tool.scope_deny`, `tool.gate_deny`, and `provider.error` are not wired — the scope/gate
+   denial reason currently only reaches the plain-text `emit()` callback (as a string like
+   `"SCOPE DENIED: ..."`), not the bus; distinguishing these from a generic tool failure needs a
+   contract change (the safety-check result would need to surface a denial *kind*, not just a
+   string), not a mechanical addition like the `step.*` fix — left for a dedicated pass. No
+   automated "walks the tool registry, fails if a tool has no corresponding emit" test exists yet.
+2. **Experience-store guarantee — verified, not yet enforced.** Confirmed (via
+   `bun run verify-observability`) that every mission close writes a complete
+   `resources/experience/<id>/` record (`entry.json`, `scores.json`, `transcript.jsonl`,
+   `findings.jsonl`) — and that this happens **independent of telemetry configuration** (it's a
+   direct `ControlPlane.finalize()` call, not routed through the bus), so RSI's actual substrate
+   was never at risk from the telemetry gaps above. Not yet done: failing the mission run itself
+   if the record comes out incomplete (currently `writeExperienceEntry` failures are caught and
+   logged as a warning, not surfaced as a mission error).
 3. **Promote telemetry into `core/spine`.** The telemetry plane currently lives in
    `veritas-example`; it belongs in the shared spine (`core/spine/telemetry/`) so every harness
    inherits it via `@spine/*`, consistent with invariant #8 (one canonical spine). Tracked

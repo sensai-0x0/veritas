@@ -219,8 +219,20 @@ export class ControlPlane {
       maxSteps: opts.maxSteps ?? 12,
       safetyCheck,
     });
-    agent.on("toolCall", (i) => emit(`→ tool ${i.name}(${JSON.stringify(i.input)})`));
-    agent.on("observation", (i) => emit(`← ${i.ok ? "ok" : "blocked"}: ${i.observation.slice(0, 200)}`));
+    agent.on("toolCall", (i) => {
+      emit(`→ tool ${i.name}(${JSON.stringify(i.input)})`);
+      this.bus?.emit({
+        kind: "step.execute",
+        missionId: mission.id,
+        step: i.step,
+        tool: i.name,
+        riskTier: registry.get(i.name)?.riskTier ?? "unknown",
+      });
+    });
+    agent.on("observation", (i) => {
+      emit(`← ${i.ok ? "ok" : "blocked"}: ${i.observation.slice(0, 200)}`);
+      this.bus?.emit({ kind: "step.observe", missionId: mission.id, step: i.step, ok: i.ok });
+    });
 
     const result = await agent.run();
 

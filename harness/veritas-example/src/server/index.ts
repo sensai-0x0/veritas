@@ -82,6 +82,7 @@ async function main(): Promise<void> {
   const shutdown = async () => {
     server.stop();
     await runner?.stop();
+    await telem?.flush();
     telem?.detach();
     await closeDb();
     process.exit(0);

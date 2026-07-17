@@ -125,6 +125,32 @@ describe("ControlPlane lifecycle", () => {
     expect(end && end.kind === "mission.end" && end.status).toBe("ok");
   });
 
+  test("emits step.execute and step.observe for each tool call (observability emit-site coverage)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "veritas-code-"));
+    const file = join(dir, "app.ts");
+    await writeFile(file, "export const debug = true;");
+    const store = await tmpStore();
+    const bus = new EventBus();
+    const events: HarnessEvent[] = [];
+    bus.on((e) => events.push(e));
+
+    const llm = scriptedLLM([
+      { text: "", nativeToolCalls: [{ name: "read_file", input: { path: file } }], usage: zero },
+      { text: "done, debug is true.", usage: zero },
+    ]);
+    const plane = new ControlPlane({ llm, store, bus });
+    await plane.start({ objective: "summarize app.ts", target: dir, loadout: "codebase-audit" });
+
+    const execEvent = events.find((e) => e.kind === "step.execute");
+    expect(execEvent).toBeDefined();
+    expect(execEvent && execEvent.kind === "step.execute" && execEvent.tool).toBe("read_file");
+    expect(execEvent && execEvent.kind === "step.execute" && execEvent.riskTier).toBe("active");
+
+    const obsEvent = events.find((e) => e.kind === "step.observe");
+    expect(obsEvent).toBeDefined();
+    expect(obsEvent && obsEvent.kind === "step.observe" && obsEvent.ok).toBe(true);
+  });
+
   test("emits nothing and behaves identically when no bus is wired (W4 zero-cost)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "veritas-code-"));
     await writeFile(join(dir, "app.ts"), "export const x = 1;");

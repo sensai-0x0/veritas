@@ -31,6 +31,9 @@ import { digestSources } from "./resources/source-digest.ts";
 import { evalPlanWithConfig, renderEvalReport } from "./resources/plan-eval.ts";
 import { runRsiCli } from "./rsi/dry-run.ts";
 import { telemetryFromEnv } from "./telemetry/index.ts";
+import { isDbConfigured, getDb, closeDb, type Db } from "./persistence/db.ts";
+import { runMigrations } from "./persistence/migrate.ts";
+import { startSession } from "./persistence/session.ts";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { printBanner } from "./banner.ts";
@@ -49,6 +52,8 @@ export interface CliDeps {
   buildLLM?: () => LLMBackbone;
   /** Mission store directory (default: VERITAS_RUNS_DIR). */
   runsDir?: string;
+  /** RSI experience-store root (default: ControlPlane's own <harnessRoot>/resources/experience). Injected in tests/scripts to avoid writing into the real store. */
+  experienceStoreRoot?: string;
   /** Whether to print the banner (default: process.stdout.isTTY). */
   banner?: boolean;
   /**
@@ -69,6 +74,10 @@ interface CliContext {
   store: MissionStore;
   buildLLM: () => LLMBackbone;
   usage: (msg: string) => number;
+  /** Resolved mission-store root (deps.runsDir ?? DEFAULT_RUNS_DIR); doubles as the NDJSON telemetry default. */
+  runsDir: string;
+  /** Passed straight through to ControlPlane; undefined keeps its own default. */
+  experienceStoreRoot?: string;
 }
 
 function parseFlags(args: string[]): { positionals: string[]; flags: Record<string, string> } {
@@ -97,6 +106,23 @@ function defaultBuildLLM(): LLMBackbone {
   const chain = providerChain(config);
   if (chain.length === 0) throw new Error("no provider configured");
   return new LLMBackbone({ configs: chain });
+}
+
+/**
+ * Open a Postgres session for this CLI process, when DATABASE_URL is configured —
+ * mirrors server/index.ts's boot wiring (migrate → connect → open session) so a
+ * `veritas start` mission persists telemetry exactly like an API/job-runner mission
+ * does. Deliberately does NOT call applyRetention(): that purges every row outside
+ * the current session, which is correct for a long-lived server boot but would wipe
+ * a *previous* CLI invocation's data on every new one (each CLI run is its own
+ * short-lived process/session). Caller must closeDb() when done.
+ */
+async function openDbSession(): Promise<{ db: Db; sessionId: string } | undefined> {
+  if (!isDbConfigured()) return undefined;
+  await runMigrations();
+  const db = getDb();
+  const sessionId = await startSession(db, process.env.ENVIRONMENT ?? "prod");
+  return { db, sessionId };
 }
 
 // ── verb handlers ─────────────────────────────────────────────────────────────
@@ -241,9 +267,16 @@ async function handleStart(ctx: CliContext): Promise<number> {
     input = { objective, target, ...common };
   }
 
-  // Telemetry (W4) — opt-in via LOG_FILE; zero-cost and inert when unset.
-  const telem = telemetryFromEnv();
-  const plane = new ControlPlane({ llm: ctx.buildLLM(), store: ctx.store, bus: telem?.bus });
+  // Telemetry (W4) — NDJSON defaults to <runsDir>/events.ndjson (never silently dropped);
+  // Postgres joins in when DATABASE_URL is configured (Feature 4), same as the API server.
+  const dbSession = await openDbSession();
+  const telem = telemetryFromEnv(ctx.runsDir, dbSession);
+  const plane = new ControlPlane({
+    llm: ctx.buildLLM(),
+    store: ctx.store,
+    bus: telem?.bus,
+    experienceStoreRoot: ctx.experienceStoreRoot,
+  });
   try {
     const { id, result } = await plane.start(input);
     ctx.print(`\nmission ${id} finished: ${result.status}`);
@@ -255,7 +288,9 @@ async function handleStart(ctx: CliContext): Promise<number> {
     }
     throw err;
   } finally {
+    await telem?.flush();
     telem?.detach();
+    if (dbSession) await closeDb();
   }
 }
 
@@ -308,15 +343,18 @@ export async function run(deps: CliDeps): Promise<number> {
     );
   }
 
+  const runsDir = deps.runsDir ?? DEFAULT_RUNS_DIR;
   const ctx: CliContext = {
     rest,
     positionals,
     flags,
     print,
     printErr,
-    store: new MissionStore(deps.runsDir ?? DEFAULT_RUNS_DIR),
+    store: new MissionStore(runsDir),
     buildLLM,
     usage,
+    runsDir,
+    experienceStoreRoot: deps.experienceStoreRoot,
   };
   return handler(ctx);
 }

@@ -19,6 +19,12 @@ export { EVENT_LEVEL } from "./types.ts";
 
 export interface Telemetry {
   bus: EventBus;
+  /**
+   * Await any in-flight Postgres inserts (no-op when no PgSink is attached). Call
+   * BEFORE detach()/closeDb() in a short-lived process — otherwise the last event
+   * (typically mission.end) races the pool teardown and is silently dropped.
+   */
+  flush: () => Promise<void>;
   /** Detach the subscribers and drop listeners. Call at mission close. */
   detach: () => void;
 }
@@ -46,18 +52,20 @@ export function telemetryFromEnv(runDir?: string, pg?: PgTelemetryOptions): Tele
 
   const bus = new EventBus();
   const unsubscribers: Array<() => void> = [];
+  let pgSink: PgSink | undefined;
 
   if (file) {
     const logger = new StructuredLogger({ file, stdout: process.env.LOG_STDOUT === "true" });
     unsubscribers.push(logger.attach(bus));
   }
   if (pgEnabled && pg) {
-    const sink = new PgSink(pg.db, pg.sessionId);
-    unsubscribers.push(sink.attach(bus));
+    pgSink = new PgSink(pg.db, pg.sessionId);
+    unsubscribers.push(pgSink.attach(bus));
   }
 
   return {
     bus,
+    flush: () => (pgSink ? pgSink.flush() : Promise.resolve()),
     detach: () => {
       for (const off of unsubscribers) off();
       bus.clear();
